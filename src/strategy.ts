@@ -61,16 +61,28 @@ export class Undertow {
       return [{ side: 'buy', symbol: SYMBOL, notional_quote_units: amt, max_slippage_bps: MAX_SLIPPAGE_BPS }];
     }
     if (exit_ && qty > 0n) {
-      const heldValue = state.value(SYMBOL, qty);
-      // A slice worth SLICE_QUOTE_UNITS of the position, by quantity.
-      const q = heldValue === 0n ? qty : (qty * SLICE_QUOTE_UNITS) / heldValue;
-      const sellQty = q > qty ? qty : q;
-      if (sellQty === 0n) return [];
-      const sellValue = state.value(SYMBOL, sellQty);
-      // Never leave a dust remainder: sell it all or nothing.
-      if (sellValue < minNotional && sellQty !== qty) return [];
+      const sellQty = this.exitSliceQty(state, qty, minNotional);
+      if (sellQty === null) return [];
       return [{ side: 'sell', symbol: SYMBOL, qty: sellQty, max_slippage_bps: MAX_SLIPPAGE_BPS }];
     }
     return [];
+  }
+
+  /**
+   * The quantity of one exit slice: a SLICE_QUOTE_UNITS share of the
+   * position, by value. Returns null when there is nothing worth selling —
+   * a zero slice, or a sub-minimum remainder that would leave dust behind.
+   * Selling the whole position is always allowed, however small it is.
+   */
+  private exitSliceQty(state: BarsState, qty: bigint, minNotional: bigint): bigint | null {
+    const heldValue = state.value(SYMBOL, qty);
+    // A slice worth SLICE_QUOTE_UNITS of the position, by quantity.
+    const q = heldValue === 0n ? qty : (qty * SLICE_QUOTE_UNITS) / heldValue;
+    const sellQty = q > qty ? qty : q;
+    if (sellQty === 0n) return null;
+    const sellValue = state.value(SYMBOL, sellQty);
+    // Never leave a dust remainder: sell it all or nothing.
+    if (sellValue < minNotional && sellQty !== qty) return null;
+    return sellQty;
   }
 }
